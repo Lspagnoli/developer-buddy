@@ -54,7 +54,7 @@
    - **1** means a test failed, which is a confirmed mismatch with a requirement.
    - **Any other code or a timeout** means the test tool didn't run properly, which is not evidence of a bug.
 
-**Limits.** At most 4 tool runs and 5 model calls per investigation. If the limit is reached, the app shows the evidence without an AI conclusion. Malformed replies, unsupported case IDs, tool errors, timeouts, and model outages or quota errors all produce a clear message instead of a crash or a hallucinated result.
+**Limits-** At most 4 tool runs and 5 model calls per investigation. If the limit is reached, the app shows the evidence without an AI conclusion. Malformed replies, unsupported case IDs, tool errors, timeouts, and model outages or quota errors all produce a clear message instead of a crash or a hallucinated result.
 
 ## What the developer must decide (not the agent)
 
@@ -63,6 +63,6 @@
 - **Whether the evidence supports the finding-** The app shows the raw test output and flags contradictions, such as the model saying "all tests passed" when pytest reported a failure. The developer makes the final call.
 - **What else should be tested-** Passing the supplied tests doesn't prove the program is correct. For example, the task_counter tests don't cover a missing `done` field, but the requirements say that field is always present, so it's out of scope rather than a bug.
 
-## How the personality affects presentation, not facts
+## How the personality affects presentation but not the output
 
 SHELLgrammite speaks like a calm detective ("The evidence shows…", "Case note:") and briefly explains terms such as *assert*, *exit code*, and *floor division*. The personality only changes how results are worded. The pass/fail verdict comes from pytest's exit code in the controller, and every claim must cite the tool output, so the tone can't change what the evidence says. If the user asks for a simpler explanation or a suggested next test, the wording changes while the verdict and test output stay the same.
