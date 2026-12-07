@@ -8,6 +8,7 @@ No Streamlit imports: this module can be run and tested from a plain script.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -126,6 +127,7 @@ def run_agent(case_id: str, task: str, llm, tools: dict | None = None) -> dict:
         return result
 
     system = load_system_prompt()
+    result["system_prompt_version"] = hashlib.sha256(system.encode()).hexdigest()[:10]
     messages = [{"role": "user", "text": (
         f"Selected case_id: {case_id}\nUser request: {task}\n"
         "Reply with one JSON action."
@@ -225,6 +227,8 @@ def run_agent(case_id: str, task: str, llm, tools: dict | None = None) -> dict:
     result["checks"] = _checks_summary(result["evidence"].get("run_checks"))
     result["requirements"] = ((result["evidence"].get("inspect_case") or {}).get("result") or {}).get("requirements")
     result["warnings"] = _consistency_warnings(result)
+    # Exact conversation with the model: proves each tool observation was sent back to it.
+    result["transcript"] = [dict(m) for m in messages]
     result["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return result
 

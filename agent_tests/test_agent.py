@@ -124,3 +124,13 @@ def test_result_is_json_serialisable():
 @pytest.mark.parametrize("code,verdict", [(0, "passed"), (1, "failed"), (2, "tool_error"), (5, "tool_error")])
 def test_exit_code_mapping(code, verdict):
     assert agent.classify_checks({"status": "x", "exit_code": code})["verdict"] == verdict
+
+
+def test_transcript_records_observations_sent_to_model():
+    llm = FakeLLM([act("inspect_case"), act("run_checks"), FINAL])
+    r = agent.run_agent("calculator", "", llm)
+    roles = [m["role"] for m in r["transcript"]]
+    assert roles == ["user", "model", "user", "model", "user", "model"]
+    assert "Observation from run_checks" in r["transcript"][4]["text"]
+    assert "assert 3 == 3.5" in r["transcript"][4]["text"]
+    assert len(r["system_prompt_version"]) == 10
