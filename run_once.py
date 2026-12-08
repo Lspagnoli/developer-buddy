@@ -1,11 +1,3 @@
-"""Run one live investigation from the terminal (no Streamlit).
-
-    python run_once.py calculator
-    python run_once.py task_counter "Suggest one next test."
-
-Reads GEMINI_API_KEY / GEMINI_MODEL / GEMINI_FALLBACK_MODEL from .streamlit/secrets.toml.
-Each run spends about 3 model requests of your daily free quota.
-"""
 import json
 import sys
 import tomllib

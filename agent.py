@@ -1,11 +1,3 @@
-"""Bounded agent loop for the Developer Buddy.
-
-The model chooses actions; this controller validates and executes them, feeds the real
-observations back, and enforces the limits. Pass/fail is decided here from pytest's exit
-code -- never by the model.
-
-No Streamlit imports: this module can be run and tested from a plain script.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -32,9 +24,7 @@ TOOLS = {
 }
 
 
-# --------------------------------------------------------------------------- verdict
 def classify_checks(result: dict | None, error: str | None = None) -> dict:
-    """Turn a run_checks result into a verdict the app can trust."""
     if error is not None or result is None:
         return {"verdict": "tool_error", "label": "Test tool failed to run",
                 "meaning": "The test tool itself failed, so this is NOT evidence of a bug in the program."}
@@ -53,7 +43,6 @@ def classify_checks(result: dict | None, error: str | None = None) -> dict:
 
 
 def output_excerpt(output: str, max_lines: int = 12) -> str:
-    """The lines a beginner needs: failing test, assertion detail, summary."""
     lines = [ln.rstrip() for ln in (output or "").splitlines()]
     keep = [ln for ln in lines
             if ln.lstrip().startswith(("E ", "FAILED", "ERROR"))
@@ -63,7 +52,6 @@ def output_excerpt(output: str, max_lines: int = 12) -> str:
     return "\n".join(dict.fromkeys(picked)) if picked else "\n".join(lines[-max_lines:])
 
 
-# --------------------------------------------------------------------------- parsing
 class ActionError(ValueError):
     pass
 
@@ -101,16 +89,17 @@ def _short(tool: str, result: dict | None, error: str | None) -> str:
                 f"{len(result['source_code'].splitlines())} source lines, "
                 f"{result['test_code'].count('def test_')} tests.")
     v = classify_checks(result)
-    return f"{v['label']} (exit code {result.get('exit_code', 'n/a')}). " + output_excerpt(result.get("output", ""), 3).replace("\n", " | ")
+    lines = (result.get("output") or "").splitlines()
+    key = [ln.strip() for ln in lines if ln.lstrip().startswith(("E ", "FAILED", "ERROR"))][:2]
+    key += [ln.strip() for ln in lines if re.search(r"\d+ (passed|failed|errors?)\b", ln)][-1:]
+    return f"{v['label']} (exit code {result.get('exit_code', 'n/a')}). " + " | ".join(key)
 
 
-# --------------------------------------------------------------------------- loop
 def load_system_prompt() -> str:
     return (ROOT / "system_prompt.txt").read_text().replace("{BUDDY_NAME}", BUDDY_NAME)
 
 
 def run_agent(case_id: str, task: str, llm, tools: dict | None = None) -> dict:
-    """Run one bounded investigation. Always returns a JSON-serialisable result dict."""
     tools = tools or TOOLS
     task = (task or "").strip() or DEFAULT_TASK
     result = {
@@ -202,12 +191,11 @@ def run_agent(case_id: str, task: str, llm, tools: dict | None = None) -> dict:
             feedback("Rejected: tool limit reached. Give your final_answer now.")
             continue
 
-        # Execute the real tool and record the actual observation.
         result["tool_calls"] += 1
         error = None
         try:
             observed = tools[name](case_id)
-        except Exception as exc:  # a tool failure is evidence about the TOOL, not the program
+        except Exception as exc:
             observed, error = None, f"{type(exc).__name__}: {exc}"
         result["evidence"][name] = {"result": observed, "error": error}
         next_text = ("Sending this observation back to the model."
@@ -227,7 +215,6 @@ def run_agent(case_id: str, task: str, llm, tools: dict | None = None) -> dict:
     result["checks"] = _checks_summary(result["evidence"].get("run_checks"))
     result["requirements"] = ((result["evidence"].get("inspect_case") or {}).get("result") or {}).get("requirements")
     result["warnings"] = _consistency_warnings(result)
-    # Exact conversation with the model: proves each tool observation was sent back to it.
     result["transcript"] = [dict(m) for m in messages]
     result["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return result
@@ -245,7 +232,6 @@ def _checks_summary(ev: dict | None) -> dict | None:
 
 
 def _consistency_warnings(result: dict) -> list[str]:
-    """Cheap cross-check of the model's words against the controller's verdict."""
     report, checks = result.get("report"), result.get("checks")
     if not report or not checks:
         return []

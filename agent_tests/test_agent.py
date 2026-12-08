@@ -1,6 +1,3 @@
-"""Offline tests for the controller. A scripted fake LLM stands in for Gemini,
-so these run without a key and spend no quota:  python -m pytest -q agent_tests
-"""
 import json
 
 import pytest
@@ -10,8 +7,6 @@ from llm import LLMError
 
 
 class FakeLLM:
-    """Returns scripted replies in order; records what the model was sent."""
-
     def __init__(self, replies):
         self.replies = list(replies)
         self.seen = []
@@ -41,7 +36,6 @@ def test_happy_path_calculator_real_tools():
     assert r["model_calls"] == 3 and r["tool_calls"] == 2
     assert r["checks"]["verdict"] == "failed" and r["checks"]["exit_code"] == 1
     assert "assert 3 == 3.5" in r["checks"]["excerpt"]
-    # the real observation reached the model before its final answer
     assert "assert 3 == 3.5" in llm.seen[2][-1]
     assert r["warnings"] == []
 
