@@ -2,6 +2,7 @@ import streamlit as st
 
 import agent
 from ui import content
+from ui.case_viewer import render_case_viewer
 from ui.header import render_header
 from ui.render import render_result
 from ui.replays import list_replays, load_replay, replay_label
@@ -30,6 +31,7 @@ def sidebar():
 def investigate_tab():
     st.selectbox("Choose a classroom case", list(content.CASES), format_func=content.CASES.get,
                  key="case", on_change=clear_result)
+    render_case_viewer(st.session_state.case)
     st.text_area("What should SHELLgrammite do?", key="task", max_chars=500, height=90, help=content.TASK_HELP)
     st.checkbox("Force a fresh live run (skip the cache)", key="force_fresh")
     run_col, reset_col, _ = st.columns([1.3, 1, 2])
