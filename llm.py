@@ -1,24 +1,20 @@
-"""Thin wrapper around the Gemini API.
-
-The rest of the app only ever calls `GeminiLLM.complete(...)` and catches `LLMError`.
-That keeps provider details (SDK, error codes, model names) in one file.
-"""
 from __future__ import annotations
 
+import logging
 import os
+import time
 from dataclasses import dataclass
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_FALLBACK_MODEL = "gemini-3.1-flash-lite"
 REQUEST_TIMEOUT_MS = 30_000
+TRANSIENT_KINDS = ("unavailable", "timeout")
+RETRY_DELAY_SECONDS = 1.5
+
+logger = logging.getLogger("shellgrammite.llm")
 
 
 class LLMError(Exception):
-    """A model problem the UI can explain to a beginner.
-
-    kind is one of: no_key, auth, quota, unavailable, timeout, bad_request, bad_response
-    """
-
     MESSAGES = {
         "no_key": "No model key is configured on the server, so the buddy cannot run live.",
         "auth": "The model service rejected the server's API key.",
@@ -47,12 +43,11 @@ class LLMConfig:
 
 
 def load_config(secrets=None) -> LLMConfig:
-    """Read settings from Streamlit secrets (preferred) or environment variables."""
     def get(name):
         try:
             if secrets is not None and name in secrets:
                 return secrets[name]
-        except Exception:  # st.secrets raises if no secrets file exists at all
+        except Exception:
             pass
         return os.environ.get(name)
 
@@ -79,13 +74,11 @@ def _classify(exc: Exception) -> LLMError:
             return LLMError("unavailable", text)
         return LLMError("bad_request", text)
     if "timed out" in text.lower() or "timeout" in type(exc).__name__.lower():
-        return LLMError("timeout", text)
-    return LLMError("unavailable", text)
+        return LLMError("timeout", f"{type(exc).__name__}: {text}")
+    return LLMError("unavailable", f"{type(exc).__name__}: {text}")
 
 
 class GeminiLLM:
-    """One model call per `complete()`; retries once on a fallback model for quota/outage."""
-
     def __init__(self, config: LLMConfig):
         if not config.api_key:
             raise LLMError("no_key", "GEMINI_API_KEY is not set")
@@ -94,7 +87,6 @@ class GeminiLLM:
 
         self._types = types
         self.config = config
-        # attempts=1: never let the SDK silently retry and spend extra free-tier quota.
         self._client = genai.Client(
             api_key=config.api_key,
             http_options=types.HttpOptions(
@@ -104,24 +96,27 @@ class GeminiLLM:
         )
 
     def complete(self, system: str, messages: list[dict]) -> tuple[str, str]:
-        """Send the conversation; return (response_text, model_name_that_answered).
-
-        messages: [{"role": "user" | "model", "text": "..."}]
-        """
         models = [self.config.model]
         if self.config.fallback_model and self.config.fallback_model != self.config.model:
             models.append(self.config.fallback_model)
 
         last_error: LLMError | None = None
         for model in models:
-            try:
-                return self._call(model, system, messages), model
-            except LLMError as err:
-                last_error = err
-            except Exception as exc:  # SDK / network errors
-                last_error = _classify(exc)
-            if last_error.kind not in ("quota", "unavailable", "timeout"):
-                break  # a bad key or bad request will not be fixed by another model
+            for attempt in (1, 2):
+                try:
+                    return self._call(model, system, messages), model
+                except LLMError as err:
+                    last_error = err
+                except Exception as exc:
+                    last_error = _classify(exc)
+                logger.warning("Model call failed: model=%s attempt=%d kind=%s detail=%s",
+                               model, attempt, last_error.kind, last_error.detail[:500])
+                if last_error.kind in TRANSIENT_KINDS and attempt == 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
+                    continue
+                break
+            if last_error.kind not in ("quota",) + TRANSIENT_KINDS:
+                break
         raise last_error
 
     def _call(self, model: str, system: str, messages: list[dict]) -> str:
