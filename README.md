@@ -1,37 +1,98 @@
-# Build Your Developer Buddy — Student Starter
+<p align="center">
+  <img src="docs/assets/shellgrammite-logo.png" alt="SHELLgrammite dobsonfly logo" width="420">
+</p>
 
-Open **Assignment.docx** for the complete assignment description. The same text is in **ASSIGNMENT.md**. Start here; the source examples alone are not the assignment.
+<h1 align="center">SHELLgrammite</h1>
 
-## What is provided
+<p align="center"><b>A Bug Detective for beginner programmers</b><br>
+<a href="https://shellgrammite.streamlit.app">Live app</a> · <a href="docs/DESIGN.md">Design note</a> · <a href="docs/evaluation">Evaluation</a></p>
 
-- `sample_code/`: calculator, average function, and task counter.
-- `case_requirements.json`: the expected behavior for each case.
-- `tests/`: beginner-friendly supplied checks. Some cases intentionally do not meet all requirements.
-- `tools.py`: real `inspect_case` and `run_checks` functions, plus framework-neutral descriptions.
-- `report_template.md`: design and evaluation prompts.
+**What it is:** SHELLgrammite is a tool-using AI agent that investigates a small Python program: it reads the written requirements, runs the real pytest tests, and explains the most important result in plain language, backed by the actual test output.
 
-You build the Streamlit interface, LLM/controller integration, action loop, trace display, and public deployment. No completed agent is included.
+**Live app:** [shellgrammite.streamlit.app](https://shellgrammite.streamlit.app). Choose a classroom case and click **Run my buddy**. The **Replay a saved run** tab shows a clearly labeled earlier run if the model service is unavailable.
 
-## First run
+![Case report for the calculator case](docs/evaluation/1c%20calculator%20finding%20and%20suggestion.jpg)
 
-```text
+The name joins *shell*, the terminal where tests run, with *hellgrammite*, the dobsonfly larva: a real bug that hunts other bugs.
+
+## How it works
+
+1. The user picks a case and a request.
+2. The model (Gemini) replies with one JSON action: `inspect_case`, `run_checks`, or `final_answer`.
+3. The controller validates the action, runs the real tool, records it in the activity trace, and sends the observation back to the model.
+4. This repeats until the model gives its final report, with at most 4 tool runs and 5 model calls.
+5. The app shows the report next to a verdict taken from pytest's exit code, not from the model.
+
+```
+app.py ──► ui/ (state, runner, render, replays, case_viewer, header, content)
+              │
+              ▼
+          agent.py ──reads──► system_prompt.txt
+            │   │
+            │   └──asks──► llm.py ──► Gemini (gemini-3.5-flash-lite, fallback gemini-3.1-flash-lite)
+            │
+            └──runs──► tools.py ──► sample_code/ + tests/ (supplied, unchanged)
+```
+
+## Design decisions
+
+- **The verdict comes from pytest, not the AI.** Exit code 0 means the supplied checks passed, 1 means a test failed, and anything else (or a timeout) means the test tool failed, which is not evidence of a bug.
+- **The model cannot finish early.** A final answer is rejected until both tools have run, and every rejection appears in the trace.
+- **Every model action is validated.** Malformed JSON, unknown tools, and requests for a different case are rejected with feedback, without crashing or looping.
+- **Evidence and suggestions are kept apart.** Suggested fixes are labeled as behavior changes for the developer to decide; the agent never edits code.
+- **Honest failure handling.** Transient model errors are retried, then sent to a fallback model. Quota or outage errors are shown plainly, and saved replays are always labeled as replays.
+- **Proof that observations reach the model.** Every run records the exact conversation with the model, viewable in the app.
+
+The full design note is in [docs/DESIGN.md](docs/DESIGN.md), and the agent's instructions are in [system_prompt.txt](system_prompt.txt).
+
+## Run it locally
+
+Requires Python 3.11 or newer (tested on 3.13.7) and a Gemini API key.
+
+```bash
 python -m venv .venv
-# macOS/Linux: source .venv/bin/activate
-# Windows PowerShell: .venv\Scripts\Activate.ps1
+source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest -q tests/test_calculator.py
 ```
 
-Read the written requirements before judging a test failure. Some supplied tests are expected to fail; do not weaken them or change the required demo cases to hide failures.
+Create `.streamlit/secrets.toml` (it is ignored by Git):
 
-You can also call the tools directly:
-
-```python
-from tools import inspect_case, run_checks
-print(inspect_case("calculator"))
-print(run_checks("calculator"))
+```toml
+GEMINI_API_KEY = "your-key"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"
 ```
 
-For your finished app, add `streamlit` and your chosen provider SDK to `requirements.txt`, with versions you have tested. Use `python -m streamlit run app.py` locally. Configure model credentials through local/platform secret settings, never source code. Never ask the instructor for a key when opening your app.
+Then start the app, or run one investigation from the terminal:
 
-The required cases are `calculator` and `task_counter`. The `average` case is optional. Model access difficulties must be raised early; do not buy a subscription or claim a simulated/replayed answer is a live model response.
+```bash
+python -m streamlit run app.py
+python run_once.py calculator
+```
+
+## Tests
+
+```bash
+python -m pytest -q agent_tests
+```
+
+21 offline tests cover the agent loop and the model wrapper with a scripted fake model, so they use no API quota. The supplied tests in `tests/` are the classroom cases the agent investigates; some of them fail on purpose.
+
+Evaluation screenshots for the five required scenarios are in [docs/evaluation](docs/evaluation).
+
+## Project structure
+
+| Path | Purpose |
+|---|---|
+| `app.py` | Streamlit entry point |
+| `ui/` | Page layout, session state, live runs and cache, rendering, replays, read-only case viewer |
+| `agent.py` | Bounded agent loop, action validation, exit-code verdict |
+| `llm.py` | Gemini wrapper with retry, fallback, and readable errors |
+| `system_prompt.txt` | The agent's instructions and evidence rules |
+| `run_once.py` | Run one investigation from the terminal |
+| `agent_tests/` | Offline tests for the agent and model wrapper |
+| `replays/` | Saved runs shown in the Replay tab |
+| `tools.py`, `sample_code/`, `tests/`, `case_requirements.json` | Supplied course starter files (unchanged) |
+| `docs/` | Design note, evaluation screenshots, logo, and the original starter README |
+
+Built for SSW 625 (Fall 2026). The original course starter instructions are in [docs/STARTER_README.md](docs/STARTER_README.md).
